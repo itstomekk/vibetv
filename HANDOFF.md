@@ -46,13 +46,13 @@ Three auth profiles were preserved with their IDs. Passwords could not be export
   - `1776120518610-0eu8yd97hpgk.mp4`: 29.37 MiB
 - Four edge functions ported to Pages Functions: REST `/api/v1`, MCP `/api/mcp`, telemetry `/api/tv-test-ingest`, and allowed-email verification in auth. Old REST URLs and OAuth MCP integrations must be updated; MCP now uses a bearer API key.
 - Migrated static media cannot currently be deleted through the storage API. New SVG uploads are refused and uploaded responses are sandboxed.
-- Existing sessions are stateless and last 30 days; removing a user's access does not revoke an already issued session immediately. Email requests also accept existing profiles, not just the allowlist. Review these controls before cutover. TV telemetry accepts unauthenticated writes with rate limits but needs tighter per-run storage caps. Email link scanners can consume a one-time link.
+- Existing sessions are stateless and last 30 days; removing a user's access does not revoke an already issued session immediately. Email requests also accept existing profiles, not just the allowlist. Cookie-authenticated mutations lack an explicit same-origin/CSRF check. Review these controls before cutover. TV telemetry accepts unauthenticated writes with rate limits but needs tighter per-run storage caps. Email link scanners can consume a one-time link.
 - ESLint reports 49 errors and 16 warnings, mostly inherited `no-explicit-any`; build and TypeScript checks pass. The real-world TV player and each slide type still need a physical-device test.
 
 ## Verification
 
 - D1 row counts matched all 16 dumped tables as listed above.
-- Live API integration test: 76/76 checks passed before the later security changes, including auth, ownership, upload, REST, MCP and test-row cleanup. Re-run after every deploy.
+- Live API integration test: 76/76 checks passed after the security changes, including auth, ownership, upload, REST, MCP and test-row cleanup. SVG rejection and hidden-PIN filtering/sorting were also verified on the deployed site.
 - Magic link verification and single-use session tested with a locally generated test token; real mail was not sent.
 - Unit tests: 6 passed; app and functions TypeScript checks and production build passed.
 - The supplied `qa_compare.py` timed out waiting for network idle. A DOM-content-loaded retry obtained desktop and mobile screenshots for five routes on both sites. Duna player looked the same apart from clock/progress timing; homepage previews differed in loading state and timing, with one embedded browser-error image visible on the new capture (cause not established). Original admin and synth pages auto-signed in, while the new pages show the intentional login gate, so authenticated visual parity remains unverified. Screenshots: local `ops/qa-retry/`. A physical TV test is still needed.
