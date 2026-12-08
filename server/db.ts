@@ -237,6 +237,7 @@ function whereFrom(table: string, filters: Filter[] = []): { sql: string[]; bind
   const binds: unknown[] = [];
   for (const f of filters) {
     checkCol(table, f.col);
+    if (POLICY[table].hidden?.includes(f.col)) throw new DbError('Cannot filter on a hidden column');
     if (f.op === 'is' || f.val === null) {
       if (f.val !== null) throw new DbError('Only "is null" is supported');
       sql.push(`${table}.${f.col} IS NULL`);
@@ -251,6 +252,7 @@ function whereFrom(table: string, filters: Filter[] = []): { sql: string[]; bind
 async function selectRows(ctx: Ctx, table: string, plan: SelectPlan, where: string[], binds: unknown[], req: DbRequest) {
   const order = (req.order ?? []).map((o) => {
     checkCol(table, o.col);
+    if (POLICY[table].hidden?.includes(o.col)) throw new DbError('Cannot order by a hidden column');
     return `${table}.${o.col} ${o.asc === false ? 'DESC' : 'ASC'}`;
   });
   const limit = Math.min(Math.max(1, Number(req.limit) || MAX_ROWS), MAX_ROWS);

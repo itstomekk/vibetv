@@ -384,6 +384,12 @@ export default function SlideRenderer({ item, onLoadError, options, phase = 'act
   }
 
   if (item.type === 'website' && item.url) {
+    try {
+      const url = new URL(item.url, window.location.href);
+      if (!['http:', 'https:'].includes(url.protocol) || url.origin === window.location.origin) return null;
+    } catch {
+      return null;
+    }
     return <WebsiteSlide item={item} onLoadError={onLoadError} o={o} />;
   }
 

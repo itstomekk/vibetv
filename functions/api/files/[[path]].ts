@@ -14,6 +14,8 @@ export const onRequestGet: PagesFunction<Env, 'path'> = async ({ request, env, p
     'accept-ranges': 'bytes',
     'access-control-allow-origin': '*',
     'x-content-type-options': 'nosniff',
+    'content-security-policy': "sandbox; default-src 'none'",
+    'cross-origin-resource-policy': 'cross-origin',
   };
   const range = request.headers.get('range');
   const m = range && range.match(/^bytes=(\d*)-(\d*)$/);

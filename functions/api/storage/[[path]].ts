@@ -44,7 +44,7 @@ export const onRequest: PagesFunction<Env, 'path'> = async ({ request, env, para
     if (data.byteLength > MAX_UPLOAD) return json({ error: 'File too large (max 1.5 MB without R2 storage)', code: 'too_large' }, 413);
     if (data.byteLength === 0) return json({ error: 'Empty file' }, 400);
     const type = (request.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim().slice(0, 100);
-    if (!/^(image|video)\//.test(type)) return json({ error: 'Only images and videos are accepted' }, 415);
+    if (!/^(image|video)\//.test(type) || type.toLowerCase() === 'image/svg+xml') return json({ error: 'Only non-SVG images and videos are accepted' }, 415);
     const upsert = request.headers.get('x-upsert') === 'true';
     const sql = upsert
       ? `INSERT INTO files (path, user_id, content_type, size, data) VALUES (?, ?, ?, ?, ?)
