@@ -1,0 +1,220 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Roboto:wght@300;400;500;700&family=Roboto+Mono:wght@400;500;700&family=Open+Sans:wght@300;400;600;700&family=Lato:wght@300;400;700;900&family=Montserrat:wght@300;400;500;600;700;800&family=Oswald:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600;700;800&family=Source+Code+Pro:wght@300;400;500;600;700&family=Merriweather:wght@300;400;700;900&family=Raleway:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 15% 6%;
+    --foreground: 210 15% 88%;
+
+    --card: 220 12% 9%;
+    --card-foreground: 210 15% 88%;
+
+    --popover: 220 12% 11%;
+    --popover-foreground: 210 15% 88%;
+
+    --primary: 200 85% 55%;
+    --primary-foreground: 220 20% 6%;
+
+    --secondary: 220 10% 13%;
+    --secondary-foreground: 210 10% 70%;
+
+    --muted: 220 10% 14%;
+    --muted-foreground: 215 8% 45%;
+
+    --accent: 35 85% 55%;
+    --accent-foreground: 220 20% 6%;
+
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 210 15% 95%;
+
+    --border: 220 10% 14%;
+    --input: 220 10% 16%;
+    --ring: 200 85% 55%;
+
+    --radius: 0.5rem;
+
+    --sidebar-background: 220 15% 7%;
+    --sidebar-foreground: 210 10% 70%;
+    --sidebar-primary: 200 85% 55%;
+    --sidebar-primary-foreground: 220 20% 6%;
+    --sidebar-accent: 220 10% 12%;
+    --sidebar-accent-foreground: 210 15% 85%;
+    --sidebar-border: 220 10% 13%;
+    --sidebar-ring: 200 85% 55%;
+
+    --success: 152 60% 45%;
+    --warning: 35 85% 55%;
+    --live: 0 80% 55%;
+
+    /* Control room special tokens */
+    --glow-blue: 200 85% 55%;
+    --glow-green: 152 60% 45%;
+    --glow-orange: 35 85% 55%;
+    --glow-red: 0 80% 55%;
+    --monitor-bg: 220 12% 8%;
+    --monitor-border: 220 10% 16%;
+    --monitor-bezel: 220 8% 11%;
+
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  .dark {
+    --background: 220 15% 6%;
+    --foreground: 210 15% 88%;
+    --card: 220 12% 9%;
+    --card-foreground: 210 15% 88%;
+    --popover: 220 12% 11%;
+    --popover-foreground: 210 15% 88%;
+    --primary: 200 85% 55%;
+    --primary-foreground: 220 20% 6%;
+    --secondary: 220 10% 13%;
+    --secondary-foreground: 210 10% 70%;
+    --muted: 220 10% 14%;
+    --muted-foreground: 215 8% 45%;
+    --accent: 35 85% 55%;
+    --accent-foreground: 220 20% 6%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 210 15% 95%;
+    --border: 220 10% 14%;
+    --input: 220 10% 16%;
+    --ring: 200 85% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@layer utilities {
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  .text-glow {
+    text-shadow: 0 0 10px hsl(200 85% 55% / 0.5), 0 0 30px hsl(200 85% 55% / 0.2);
+  }
+
+  .text-glow-green {
+    text-shadow: 0 0 10px hsl(152 60% 45% / 0.5), 0 0 30px hsl(152 60% 45% / 0.2);
+  }
+
+  .text-glow-orange {
+    text-shadow: 0 0 10px hsl(35 85% 55% / 0.5), 0 0 30px hsl(35 85% 55% / 0.2);
+  }
+
+  .border-glow {
+    box-shadow: 0 0 10px hsl(200 85% 55% / 0.12), inset 0 0 10px hsl(200 85% 55% / 0.04);
+  }
+
+  .border-glow-green {
+    box-shadow: 0 0 10px hsl(152 60% 45% / 0.12), inset 0 0 10px hsl(152 60% 45% / 0.04);
+  }
+
+  .border-glow-orange {
+    box-shadow: 0 0 10px hsl(35 85% 55% / 0.12), inset 0 0 10px hsl(35 85% 55% / 0.04);
+  }
+
+  .monitor-frame {
+    background: hsl(220 12% 9%);
+    border: 1px solid hsl(220 10% 16%);
+    border-radius: 0.5rem;
+    box-shadow:
+      0 0 0 1px hsl(220 10% 10%),
+      0 4px 20px hsl(220 15% 4% / 0.5),
+      inset 0 1px 0 hsl(220 10% 18% / 0.3);
+  }
+
+  .monitor-screen {
+    background: hsl(220 15% 5%);
+    border: 1px solid hsl(220 10% 12%);
+    border-radius: 0.25rem;
+    box-shadow: inset 0 2px 8px hsl(220 15% 3% / 0.5);
+  }
+
+  .status-led {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    box-shadow: 0 0 6px currentColor;
+  }
+
+  .live-pulse {
+    animation: livePulse 2s ease-in-out infinite;
+  }
+
+  .ticker-scroll {
+    display: inline-block;
+    padding-left: 100%;
+    animation: tickerScroll var(--ticker-duration, 20s) linear infinite;
+  }
+
+  .scanlines {
+    background-image: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      hsl(220 15% 6% / 0.04) 2px,
+      hsl(220 15% 6% / 0.04) 4px
+    );
+  }
+
+  .control-panel {
+    background: linear-gradient(180deg, hsl(220 12% 10%) 0%, hsl(220 12% 8%) 100%);
+    border: 1px solid hsl(220 10% 15%);
+    border-radius: 0.5rem;
+    box-shadow: 0 4px 16px hsl(220 15% 3% / 0.4);
+  }
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes tickerScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* BUG: border-color is hardcoded here but the ProgressBorder component
+   passes a dynamic color via inline style. The animation overrides it.
+   FIX: Only animate opacity here; let the inline style handle color. */
+@keyframes progress-border-fade {
+  0% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes glowPulse {
+  0%, 100% { box-shadow: 0 0 8px currentColor; }
+  50% { box-shadow: 0 0 16px currentColor, 0 0 24px currentColor; }
+}
+
+/* Progress border (compositor-only, no JS) */
+@keyframes vibetv-border-x {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes vibetv-border-y {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(0); }
+}

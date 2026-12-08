@@ -1,0 +1,14 @@
+# Cloudflare Pages project: static Vite build (index.html + player.html) + Pages Functions in ./functions
+name = "vibetv"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-10-01"
+
+# Plain vars live here: with a wrangler.toml, Pages drops dashboard plain-text vars on deploy (secrets survive).
+[vars]
+# Account the admin password logs into (the Lovable app's built-in dev account, which owns the screens).
+ADMIN_USER_EMAIL = "vibetv-admin@vibetv.local"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vibetv"
+database_id = "2c229b9e-bd88-425b-b950-1497c66db57f"
