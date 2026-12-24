@@ -124,15 +124,23 @@ function WebsiteSlide({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  // In 'auto' mode the iframe is mounted only after the frame check answers (or 2.5 s pass), so a site
+  // that refuses framing never flashes the browser's "Can't open this page" error before the screenshot.
+  const autoMode = !forceScreenshot && !forceIframe;
+  const [frameGate, setFrameGate] = useState<'wait' | 'go'>(autoMode ? 'wait' : 'go');
 
   useEffect(() => {
-    if (forceScreenshot || forceIframe) return;
+    if (!autoMode) { setFrameGate('go'); return; }
     let live = true;
-    checkFrameable(item.url!).then((ok) => {
-      if (live && ok === false) setStage((s) => (s === 'iframe' ? 'screenshot' : s));
+    setFrameGate('wait');
+    const cap = new Promise<null>((res) => setTimeout(() => res(null), 2500));
+    Promise.race([checkFrameable(item.url!), cap]).then((ok) => {
+      if (!live) return;
+      if (ok === false) setStage((s) => (s === 'iframe' ? 'screenshot' : s));
+      setFrameGate('go');
     });
     return () => { live = false; };
-  }, [item.url, forceScreenshot, forceIframe]);
+  }, [item.url, autoMode]);
 
   const shotOpts = {
     wait: o.screenshotWait || undefined,
@@ -222,7 +230,7 @@ function WebsiteSlide({
       {stage === 'weblight' && (
         <img src={weblightUrl} alt={item.title} className="absolute inset-0 w-full h-full" style={{ objectFit: o.objectFit }} onError={handleWeblightError} />
       )}
-      {stage === 'iframe' && (
+      {stage === 'iframe' && frameGate === 'go' && (
         <iframe
           ref={iframeRef}
           src={item.url!}
