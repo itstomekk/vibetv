@@ -2,7 +2,7 @@
  * LoginPanel.tsx — sign-in screen shown on control-room routes when nobody is logged in.
  *
  * Two ways in:
- *  - Email link: the server emails a one-time link to known VibeTV accounts (needs RESEND_API_KEY).
+ *  - Email link: the server emails a one-time link to addresses on the admin allowlist (needs RESEND_API_KEY).
  *  - Admin password: the ADMIN_PASSWORD Pages secret, for the owner while email is not set up.
  */
 import { useState } from 'react';
@@ -51,7 +51,7 @@ export default function LoginPanel() {
 
         {sent ? (
           <p className="text-sm text-muted-foreground">
-            If this email belongs to a VibeTV account, a sign-in link is on its way. It works once, for 20 minutes.
+            If this email is on the VibeTV admin allowlist, a sign-in link is on its way. It works once, for 20 minutes.
           </p>
         ) : (
           <form onSubmit={requestLink} className="space-y-2">
