@@ -11,6 +11,7 @@ interface Policy {
   write: Access;
   ownCol?: string; // for 'own' (default user_id)
   hidden?: string[]; // never returned to the browser
+  deleteOnly?: boolean; // writes limited to delete (legacy tables nothing creates any more)
 }
 
 export const POLICY: Record<string, Policy> = {
@@ -23,9 +24,12 @@ export const POLICY: Record<string, Policy> = {
   overlays: { read: 'public', write: 'own' },
   channel_overlays: { read: 'public', write: 'channel' },
   player_configs: { read: 'public', write: 'channel', hidden: ['exit_pin_hash'] },
-  // Old policy let anyone read access tokens; they are now owner-only and stored as sha256.
-  access_tokens: { read: 'channel', write: 'channel', hidden: ['token'] },
-  hub_tokens: { read: 'own', write: 'own', hidden: ['token'] },
+  // Legacy Lovable tables. Nothing in the app validates or shows these tokens, so the migrated rows are
+  // disabled (is_active = 0) and new ones cannot be created: their schema default would store a raw token.
+  // Delete stays allowed because the screen delete cleans them up.
+  access_tokens: { read: 'channel', write: 'channel', hidden: ['token'], deleteOnly: true },
+  hub_tokens: { read: 'own', write: 'own', hidden: ['token'], deleteOnly: true },
+  // New API keys arrive as sha256 hashes from the browser (the raw key is shown once and never sent).
   api_keys: { read: 'own', write: 'own', hidden: ['key_hash'] },
   // Old policy: anyone (even logged out) could edit synth presets. Writes now need a login.
   synth_presets: { read: 'public', write: 'auth' },
@@ -306,6 +310,7 @@ export async function runDb(ctx: Ctx, req: DbRequest): Promise<{ data: unknown; 
   // ---- writes ----
   if (!ctx.session) throw new DbError('Login required', 401, 'unauthorized');
   const acc = accessClause(table, pol.write, ctx);
+  if (pol.deleteOnly && req.action !== 'delete') throw new DbError('This table is read-only (legacy tokens are disabled)', 403, 'forbidden');
   const ownCol = pol.ownCol ?? 'user_id';
   const kinds = cols(table);
   const retPlan = req.returning !== undefined && req.returning !== null ? planSelect(table, req.returning) : null;
@@ -317,6 +322,11 @@ export async function runDb(ctx: Ctx, req: DbRequest): Promise<{ data: unknown; 
     const stmts: D1PreparedStatement[] = [];
     for (const raw of list) {
       const v = { ...raw };
+      if (table === 'api_keys') {
+        // Only a sha256 hash may be stored, never a raw key.
+        if (typeof v.key_hash !== 'string' || !/^[0-9a-f]{64}$/.test(v.key_hash)) throw new DbError('key_hash must be a sha256 hex digest', 422, 'invalid_key_hash');
+        if (typeof v.key_prefix !== 'string' || v.key_prefix.length > 16) throw new DbError('key_prefix must be at most 16 characters', 422, 'invalid_key_prefix');
+      }
       if (pol.write === 'own') {
         if (v[ownCol] != null && v[ownCol] !== ctx.session.uid) throw new DbError('Cannot write rows for another user', 403, 'forbidden');
         v[ownCol] = ctx.session.uid;
@@ -351,6 +361,9 @@ export async function runDb(ctx: Ctx, req: DbRequest): Promise<{ data: unknown; 
     if (pol.write === 'own') delete v[ownCol];
     if (pol.write === 'channel') delete v.channel_id;
     if (pol.write === 'own' && v.channel_id != null) await assertChannelOwned(ctx, v.channel_id);
+    if (table === 'api_keys' && v.key_hash !== undefined && (typeof v.key_hash !== 'string' || !/^[0-9a-f]{64}$/.test(v.key_hash))) {
+      throw new DbError('key_hash must be a sha256 hex digest', 422, 'invalid_key_hash');
+    }
     if ('updated_at' in kinds) v.updated_at = nowIso();
     const enc = encodeValues(table, v);
     const keys = Object.keys(enc);

@@ -90,11 +90,33 @@ function extractYouTubeId(url: string): string | null {
 
 type LoadStage = 'iframe' | 'screenshot' | 'microlink' | 'weblight' | 'failed';
 
+/**
+ * Sites that refuse to be framed (X-Frame-Options / CSP frame-ancestors) show a browser error page
+ * inside the iframe, and the cross-origin frame cannot be inspected. In 'auto' mode we ask the server
+ * once per URL (/api/frameable) and go straight to the screenshot when framing is refused.
+ */
+const frameableCache = new Map<string, Promise<boolean | null>>();
+function checkFrameable(url: string): Promise<boolean | null> {
+  let p = frameableCache.get(url);
+  if (!p) {
+    p = fetch(`/api/frameable?url=${encodeURIComponent(url)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d && typeof d.frameable === 'boolean' ? d.frameable : null))
+      .catch(() => null);
+    frameableCache.set(url, p);
+  }
+  return p;
+}
+
+/** A slide URL saved without a scheme ("example.com/page") would load as a path on this site. */
+const absoluteUrl = (u: string) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : `https://${u.replace(/^\/+/, '')}`);
+
 function WebsiteSlide({
-  item,
+  item: rawItem,
   onLoadError,
   o,
 }: { item: SlideItem; onLoadError?: (id: string, err: string) => void; o: SlideRenderOptions }) {
+  const item = useMemo(() => ({ ...rawItem, url: absoluteUrl(rawItem.url!) }), [rawItem]);
   const forceScreenshot = o.websiteMode === 'screenshot';
   const forceIframe = o.websiteMode === 'iframe';
   const [stage, setStage] = useState<LoadStage>(forceScreenshot ? 'screenshot' : 'iframe');
@@ -102,6 +124,15 @@ function WebsiteSlide({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [iframeLoaded, setIframeLoaded] = useState(false);
+
+  useEffect(() => {
+    if (forceScreenshot || forceIframe) return;
+    let live = true;
+    checkFrameable(item.url!).then((ok) => {
+      if (live && ok === false) setStage((s) => (s === 'iframe' ? 'screenshot' : s));
+    });
+    return () => { live = false; };
+  }, [item.url, forceScreenshot, forceIframe]);
 
   const shotOpts = {
     wait: o.screenshotWait || undefined,

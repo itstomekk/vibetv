@@ -7,15 +7,20 @@ import {
   randomHex,
   safeEqual,
   rateLimited,
+  revokeSession,
+  crossSite,
   type Env,
 } from '../../../server/lib';
 
 // Login for the control room (replaces Supabase auth; passwords could not be exported).
 //   GET  /api/auth/me                 -> { user: {id, email} | null, email_enabled }
-//   POST /api/auth/request {email}    -> 200 { ok: true } always (no account enumeration); emails a one-time link
+//   POST /api/auth/request {email}    -> 200 { ok: true } always (no account enumeration); emails a one-time
+//                                        link, only to addresses on allowed_admin_emails
 //   GET  /api/auth/verify?token=...   -> sets the session cookie, 302 to /admin (or ?next=)
 //   POST /api/auth/password {password}-> admin password login as ADMIN_USER_EMAIL's account
-//   POST /api/auth/logout             -> clears the cookie
+//   POST /api/auth/logout             -> revokes this session on the server and clears the cookie
+//   POST /api/auth/logout-all         -> revokes every session of the signed-in user
+// POSTs from another site (Origin / Sec-Fetch-Site) are refused with 403.
 // Accounts are keyed by email: a migrated user's first magic-link login lands on their own rows.
 const LINK_TTL_S = 20 * 60;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -61,6 +66,7 @@ export const onRequest: PagesFunction<Env, 'action'> = async ({ request, env, pa
   }
 
   if (action === 'request' && method === 'POST') {
+    if (crossSite(request)) return json({ error: 'cross_site_request' }, 403);
     let email = '';
     try {
       email = String(((await request.json()) as { email?: unknown }).email ?? '').trim().toLowerCase();
@@ -69,9 +75,8 @@ export const onRequest: PagesFunction<Env, 'action'> = async ({ request, env, pa
     }
     if (!EMAIL_RE.test(email) || email.length > 320) return json({ error: 'invalid_email' }, 422);
     if (await rateLimited(env, request, 'auth-request', 5, 900)) return json({ error: 'rate_limited' }, 429);
-    const known =
-      (await userByEmail(env.DB, email)) ||
-      (await env.DB.prepare('SELECT 1 AS ok FROM allowed_admin_emails WHERE lower(email) = ?').bind(email).first());
+    // Links go only to addresses on the admin allowlist (Settings). Same answer either way: no enumeration.
+    const known = await env.DB.prepare('SELECT 1 AS ok FROM allowed_admin_emails WHERE lower(email) = ?').bind(email).first();
     if (known) {
       const token = randomHex(32);
       await env.DB.prepare('DELETE FROM login_tokens WHERE expires_at < ?').bind(Math.floor(Date.now() / 1000)).run();
@@ -111,6 +116,7 @@ export const onRequest: PagesFunction<Env, 'action'> = async ({ request, env, pa
   }
 
   if (action === 'password' && method === 'POST') {
+    if (crossSite(request)) return json({ error: 'cross_site_request' }, 403);
     if (!env.ADMIN_PASSWORD || !env.ADMIN_USER_EMAIL) return json({ error: 'Password login is not configured' }, 500);
     if (await rateLimited(env, request, 'auth-password', 10, 900)) return json({ error: 'rate_limited' }, 429);
     let password: unknown;
@@ -129,7 +135,18 @@ export const onRequest: PagesFunction<Env, 'action'> = async ({ request, env, pa
   }
 
   if (action === 'logout' && method === 'POST') {
+    if (crossSite(request)) return json({ error: 'cross_site_request' }, 403);
+    await revokeSession(env, await readSession(request, env));
     return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
+  }
+
+  // Sign out on every device: deletes all of this user's server-side sessions.
+  if (action === 'logout-all' && method === 'POST') {
+    if (crossSite(request)) return json({ error: 'cross_site_request' }, 403);
+    const s = await readSession(request, env);
+    if (!s) return json({ error: 'Login required' }, 401);
+    const r = await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(s.uid).run();
+    return json({ ok: true, revoked: r.meta.changes ?? 0 }, 200, { 'set-cookie': clearSessionCookie() });
   }
 
   return json({ error: 'Not found' }, 404);

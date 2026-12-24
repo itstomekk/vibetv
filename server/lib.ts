@@ -51,6 +51,8 @@ export const randomHex = (bytes: number) => hex(crypto.getRandomValues(new Uint8
 export const nowIso = () => new Date().toISOString();
 
 // ---- session cookie ---------------------------------------------------------
+// The cookie carries a random session id, signed with SESSION_SECRET. The id's sha256 must also exist in
+// the `sessions` table, so logout, "sign out everywhere" or deleting the user revokes it on the server.
 export const COOKIE = 'vtv_session';
 const SESSION_TTL_S = 30 * 24 * 3600;
 
@@ -58,13 +60,21 @@ export interface Session {
   uid: string;
   email: string;
   exp: number; // unix seconds
+  sid: string;
 }
 
 const b64url = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s: string) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 
 export async function makeSessionCookie(env: Env, uid: string, email: string): Promise<string> {
-  const payload = b64url(JSON.stringify({ uid, email, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S }));
+  const sid = randomHex(32);
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_S;
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+    env.DB.prepare('INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, ?)').bind(await sha256Hex(sid), uid, exp),
+  ]);
+  const payload = b64url(JSON.stringify({ uid, email, exp, sid }));
   const sig = await hmacHex(env.SESSION_SECRET!, payload);
   return `${COOKIE}=${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_S}`;
 }
@@ -80,13 +90,33 @@ export async function readSession(request: Request, env: Env): Promise<Session |
   if (!raw) return null;
   const [payload, sig] = raw.split('.');
   if (!payload || !sig || !safeEqual(sig, await hmacHex(env.SESSION_SECRET, payload))) return null;
+  let s: Session;
   try {
-    const s = JSON.parse(unb64url(payload)) as Session;
-    if (!s.uid || s.exp < Date.now() / 1000) return null;
-    return s;
+    s = JSON.parse(unb64url(payload)) as Session;
   } catch {
     return null;
   }
+  if (!s.uid || !s.sid || typeof s.sid !== 'string' || s.exp < Date.now() / 1000) return null;
+  const row = await env.DB.prepare('SELECT user_id, expires_at FROM sessions WHERE id_hash = ?')
+    .bind(await sha256Hex(s.sid))
+    .first<{ user_id: string; expires_at: number }>();
+  if (!row || row.user_id !== s.uid || row.expires_at < Date.now() / 1000) return null;
+  return s;
+}
+
+export async function revokeSession(env: Env, s: Session | null): Promise<void> {
+  if (s) await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(await sha256Hex(s.sid)).run();
+}
+
+// ---- same-origin check for cookie-authenticated writes --------------------------
+// Browsers attach the session cookie to cross-site requests too. Refuse a write when the browser says it
+// came from another site: a mismatched Origin header, or Sec-Fetch-Site: cross-site / same-site.
+// Requests with neither header (scripts, curl) are not cross-site browser requests and pass.
+export function crossSite(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (origin) return origin !== new URL(request.url).origin;
+  const site = request.headers.get('sec-fetch-site');
+  return !!site && site !== 'same-origin' && site !== 'none';
 }
 
 // ---- rate limit (fixed window, salted IP hash) --------------------------------

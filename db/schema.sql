@@ -238,3 +238,20 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start INTEGER NOT NULL,
   hits INTEGER NOT NULL
 );
+-- Server-side login sessions (sha256 of the random session id in the cookie). Deleting a row,
+-- or the user's profile, revokes the session at once.
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  expires_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+-- Per-run telemetry usage, so one unauthenticated TV test run cannot fill the database.
+CREATE TABLE IF NOT EXISTS tv_test_run_usage (
+  run_id TEXT PRIMARY KEY,
+  events INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (run_id) REFERENCES tv_test_runs(id) ON DELETE CASCADE
+);

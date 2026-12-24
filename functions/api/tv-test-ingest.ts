@@ -10,6 +10,10 @@ import { json, CORS, rateLimited, type Env } from '../../server/lib';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const MAX_JSON = 20_000; // bytes per payload/device/verdict
+// Per-run caps: a real 'full' run sends a few hundred events and well under 100 KB.
+const MAX_EVENTS_PER_RUN = 20_000;
+const MAX_BYTES_PER_RUN = 4 * 1024 * 1024;
+const MAX_RUNS_PER_CHANNEL_PER_DAY = 50;
 
 function jsonField(v: unknown): string | null {
   const s = JSON.stringify(isObj(v) ? v : {});
@@ -40,13 +44,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       if (device === null) return reply({ error: { fieldErrors: { device: ['Too large'] } } }, 400);
       const ch = await env.DB.prepare('SELECT id FROM channels WHERE slug = ?').bind(slug).first<{ id: string }>();
       if (!ch) return reply({ error: 'Channel not found' }, 404);
+      const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM tv_test_runs WHERE channel_id = ? AND started_at > ?')
+        .bind(ch.id, new Date(Date.now() - 86_400_000).toISOString())
+        .first<{ n: number }>();
+      if ((recent?.n ?? 0) >= MAX_RUNS_PER_CHANNEL_PER_DAY) return reply({ error: 'run_limit_reached' }, 429);
       const id = crypto.randomUUID();
-      const row = await env.DB.prepare(
-        'INSERT INTO tv_test_runs (id, channel_id, profile, device) VALUES (?, ?, ?, ?) RETURNING id, run_code',
-      )
-        .bind(id, ch.id, profile, device)
-        .first<{ id: string; run_code: string }>();
-      return reply({ runId: row!.id, runCode: row!.run_code });
+      const [, ins] = await env.DB.batch([
+        env.DB.prepare('INSERT INTO tv_test_runs (id, channel_id, profile, device) VALUES (?, ?, ?, ?)').bind(id, ch.id, profile, device),
+        env.DB.prepare('SELECT id, run_code FROM tv_test_runs WHERE id = ?').bind(id),
+        env.DB.prepare('INSERT INTO tv_test_run_usage (run_id, events, bytes) VALUES (?, 0, ?)').bind(id, device.length),
+      ]);
+      const row = (ins.results as { id: string; run_code: string }[])[0];
+      return reply({ runId: row.id, runCode: row.run_code });
     }
 
     if (body.action === 'batch') {
@@ -58,6 +67,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const run = await env.DB.prepare('SELECT 1 AS ok FROM tv_test_runs WHERE id = ?').bind(runId).first();
       if (!run) return reply({ error: 'Run not found' }, 404);
       const stmts: D1PreparedStatement[] = [];
+      let batchBytes = 0;
       for (const e of events) {
         if (!isObj(e)) return reply({ error: { fieldErrors: { events: ['Each event must be an object'] } } }, 400);
         const phase = e.phase ?? '';
@@ -68,6 +78,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         const payload = jsonField(e.payload);
         if (payload === null) return reply({ error: { fieldErrors: { payload: ['Too large'] } } }, 400);
         const ts = new Date(typeof e.ts === 'number' ? e.ts : Date.now());
+        batchBytes += payload.length + phase.length + kind.length;
         stmts.push(
           env.DB.prepare('INSERT INTO tv_test_events (run_id, phase, kind, ts, payload) VALUES (?, ?, ?, ?, ?)').bind(
             runId,
@@ -78,6 +89,19 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
           ),
         );
       }
+      // Reserve this batch against the run's caps in one atomic statement before inserting anything.
+      const n = stmts.length;
+      const reserved = await env.DB.prepare(
+        `INSERT INTO tv_test_run_usage (run_id, events, bytes) VALUES (?1, ?2, ?3)
+         ON CONFLICT(run_id) DO UPDATE SET events = events + ?2, bytes = bytes + ?3
+         WHERE events + ?2 <= ?4 AND bytes + ?3 <= ?5
+         RETURNING events`,
+      )
+        .bind(runId, n, batchBytes, MAX_EVENTS_PER_RUN, MAX_BYTES_PER_RUN)
+        .first<{ events: number }>();
+      if (!reserved || n > MAX_EVENTS_PER_RUN || batchBytes > MAX_BYTES_PER_RUN) {
+        return reply({ error: 'run_cap_reached', maxEvents: MAX_EVENTS_PER_RUN, maxBytes: MAX_BYTES_PER_RUN }, 413);
+      }
       await env.DB.batch(stmts);
       return reply({ inserted: stmts.length });
     }
@@ -87,7 +111,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       if (typeof runId !== 'string' || !UUID_RE.test(runId)) return reply({ error: { fieldErrors: { runId: ['Invalid uuid'] } } }, 400);
       const verdict = jsonField(body.verdict);
       if (verdict === null) return reply({ error: { fieldErrors: { verdict: ['Too large'] } } }, 400);
-      await env.DB.prepare('UPDATE tv_test_runs SET ended_at = ?, verdict = ? WHERE id = ?').bind(new Date().toISOString(), verdict, runId).run();
+      await env.DB.prepare('UPDATE tv_test_runs SET ended_at = ?, verdict = ? WHERE id = ? AND ended_at IS NULL').bind(new Date().toISOString(), verdict, runId).run();
       return reply({ ok: true });
     }
 

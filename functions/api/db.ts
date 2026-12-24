@@ -1,4 +1,4 @@
-import { json, readSession, type Env } from '../../server/lib';
+import { json, readSession, crossSite, type Env } from '../../server/lib';
 import { runDb, isAdmin, DbError, type DbRequest } from '../../server/db';
 
 // POST /api/db  { table, action, columns?, filters?, order?, limit?, values?, returning?, count?, head? }
@@ -15,6 +15,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ data: null, error: { message: 'table and action are required', code: 'bad_request' } }, 400);
   }
   const session = await readSession(request, env);
+  // Cookie-authenticated writes must come from this site (CSRF guard). Reads stay open: CORS hides the answer.
+  if (body.action !== 'select' && crossSite(request)) {
+    return json({ data: null, error: { message: 'Cross-site write refused', code: 'cross_site_request' } }, 403);
+  }
   try {
     const out = await runDb({ db: env.DB, session, isAdmin: await isAdmin(env.DB, session?.uid) }, body);
     return json({ data: out.data, count: out.count ?? null, error: null });

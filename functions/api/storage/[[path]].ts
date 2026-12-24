@@ -1,4 +1,4 @@
-import { json, readSession, type Env } from '../../../server/lib';
+import { json, readSession, crossSite, type Env } from '../../../server/lib';
 
 // Uploads for the "media" bucket (R2 is not enabled, so new files live in D1 as BLOBs).
 //   PUT  /api/storage/media/<user_id>/<name>   raw body, Content-Type, optional x-upsert: true -> { path }
@@ -14,6 +14,7 @@ export const onRequest: PagesFunction<Env, 'path'> = async ({ request, env, para
   const session = await readSession(request, env);
   if (!session) return json({ error: 'Login required' }, 401);
   const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && crossSite(request)) return json({ error: 'Cross-site write refused' }, 403);
 
   if (method === 'POST' && parts.length === 1 && parts[0] === 'remove') {
     let paths: unknown;
