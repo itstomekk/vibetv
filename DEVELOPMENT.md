@@ -21,17 +21,22 @@ D1 (SQLite) database. Moved off Lovable Cloud (Supabase) in December 2026; see [
 |---|---|---|
 | `POST /api/db` | session cookie for writes | Table reads/writes for the browser client. Per-table rules in `server/db.ts` (`POLICY`): public read for channels, slides, media, player configs, synth presets; owner-only for the rest; writes only by the owner. Secret columns (`api_keys.key_hash`, token columns) are never returned. |
 | `GET /api/auth/me` | | Who is signed in |
-| `POST /api/auth/request` | | `{email}` -> emails a one-time link (known accounts and `allowed_admin_emails` only; same reply either way). 422 bad email, 429 rate limit |
+| `POST /api/auth/request` | | `{email}` -> emails a one-time link (`allowed_admin_emails` only; same reply either way). 422 bad email, 429 rate limit |
 | `GET /api/auth/verify?token=` | | Consumes the link, sets the session cookie, 302 to `/admin` |
 | `POST /api/auth/password` | | `{password}` admin login as `ADMIN_USER_EMAIL` |
-| `POST /api/auth/logout` | | Clears the cookie |
+| `POST /api/auth/logout` | session | Deletes the server-side session row and clears the cookie |
+| `POST /api/auth/logout-all` | session | Ends every session of the signed-in user |
+| `GET /api/frameable?url=` | | Whether a site allows framing (X-Frame-Options, CSP frame-ancestors); website slides use it to pick iframe or screenshot |
 | `PUT /api/storage/media/<uid>/<name>` | session | Upload (max 1.5 MB, stored in D1). `POST /api/storage/media/remove {paths}` deletes |
 | `GET /api/files/<path>` | | Serves uploaded files (Range supported) |
 | `POST /api/tv-test-ingest` | | TV self-test telemetry: `start`, `batch`, `end` |
 | `/api/v1/...` | API key | REST API: screens, slides, reorder, media (see `functions/api/v1/[[path]].ts`) |
 | `POST /api/mcp` | API key | MCP server (Streamable HTTP, JSON responses). Tools: `list_screens`, `get_playlist`, `add_slide`, `update_ticker`, `list_media` |
 
-API keys are created in the control room (Settings -> API access) and sent as `Authorization: Bearer <key>`.
+Cookie-authenticated writes are refused (403 `cross_site_request`) when `Origin` is another site or
+`Sec-Fetch-Site` is `cross-site`.
+
+API keys are created in the control room (Settings -> API access) and sent as `Authorization: Bearer ***
 Only their SHA-256 hash is stored.
 
 ## Develop
@@ -56,7 +61,8 @@ Manual: `npx --yes wrangler@4 pages deploy dist --project-name vibetv --branch m
 
 `wrangler.toml` binds D1 (`DB`) and sets `ADMIN_USER_EMAIL`. Pages secrets (names only):
 
-- `SESSION_SECRET` (required): HMAC key for the session cookie.
+- `SESSION_SECRET` (required): HMAC key for the session cookie. Sessions are also stored server side (`sessions`
+  table, SHA-256 of the id) so logout really ends them.
 - `ADMIN_PASSWORD` (required for password login).
 - `RESEND_API_KEY`, `EMAIL_FROM` (optional): magic-link email through Resend. Without them the link is not sent
   (the function logs that it skipped) and the request still answers 200.
@@ -64,5 +70,7 @@ Manual: `npx --yes wrangler@4 pages deploy dist --project-name vibetv --branch m
 ## Storage limits
 
 R2 is not enabled on the account. New uploads go to the D1 `files` table, capped at 1.5 MB; the browser
-downscales images before upload. Videos over that size must be added by URL. Five old videos over 25 MiB still
-load from the old Supabase public URL (see HANDOFF.md).
+downscales images before upload. Videos over that size must be added by URL. The five old videos over 25 MiB are
+served by a separate Pages project, `vibetv-media` (https://vibetv-media.pages.dev/v/<name>): each file is stored as
+20 MiB pieces and a Pages Function joins them with HTTP Range support. It is deployed by hand from the local
+`ops/media-site/` folder (not in git); see HANDOFF.md.
