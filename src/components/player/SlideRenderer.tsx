@@ -424,7 +424,9 @@ export default function SlideRenderer({ item, onLoadError, options, phase = 'act
 
   if (item.type === 'website' && item.url) {
     try {
-      const url = new URL(item.url, window.location.href);
+      // Same normalisation as WebsiteSlide: "example.com/page" means https://example.com/page, not a path on
+      // this site (which the same-origin guard below would drop, leaving a black slide).
+      const url = new URL(absoluteUrl(item.url), window.location.href);
       if (!['http:', 'https:'].includes(url.protocol) || url.origin === window.location.origin) return null;
     } catch {
       return null;
